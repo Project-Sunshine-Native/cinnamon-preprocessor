@@ -282,6 +282,8 @@ bool texCacheIsCurrent(const PreprocessRunConfig* options,
     if (options == NULL || dataWin == NULL || options->outputDir[0] == '\0' ||
         options->inputPath[0] == '\0')
         return false;
+    // the marker does not record a format list, so a run with one always rebuilds
+    if (options->user.textureFormatListPath[0] != '\0') return false;
     uint32_t tpagHash = texHashTpag(dataWin);
     char readyPath[PREPROCESS_PATH_MAX];
     if (!getCacheMarkerPath(options->outputDir, readyPath, sizeof(readyPath))) return false;

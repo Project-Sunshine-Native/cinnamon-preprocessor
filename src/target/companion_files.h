@@ -11,5 +11,6 @@
 
 bool copyCompanions(const PreprocessRunConfig* options, const PreprocessGameProfile* gameProfile);
 bool copyWiiCompanions(const PreprocessRunConfig* options, const char* outputDir);
+bool copyExternalOggFiles(const PreprocessRunConfig* options);
 
 #endif

@@ -85,6 +85,26 @@ static uint8_t* makeExternalPathRecord(const PreprocessRunConfig* options, const
     return record;
 }
 
+// --music-adpcm: streams an external ogg through the vorbis to DSP-ADPCM audio encoder (no whole-track decode in memory) into a temporary WDSP file and returns its bytes with the encoded rate, length and channels for the bank row
+static bool encodeOggFileToDsp(const PreprocessRunConfig* options, const char* sourcePath, uint8_t** outData,
+    uint32_t* outSize, WavPcm16* outInfo) {
+    char tempPath[PREPROCESS_EXTENDED_PATH_MAX];
+    if (!pathJoin(options->outputDir, "audio/streamed_music.wdsp.tmp", tempPath, sizeof(tempPath))) return false;
+    bool ok = audioWriteDsp(sourcePath, tempPath);
+    uint8_t* data = ok ? fsReadFile(tempPath, outSize) : NULL;
+    remove(tempPath);
+    if (data == NULL || *outSize < 32u || memcmp(data, "WDSP", 4u) != 0) {
+        free(data);
+        return false;
+    }
+    outInfo->channelCount = readLe32(data + 8u);
+    outInfo->sampleRate = readLe32(data + 12u);
+    outInfo->sampleCount = readLe32(data + 16u);
+    *outData = data;
+    return outInfo->channelCount > 0u && outInfo->channelCount <= 2u && outInfo->sampleRate > 0u &&
+        outInfo->sampleCount > 0u;
+}
+
 bool audioBuildStreamBank(PreprocessRunConfig* options, DataWin* dataWin, SbkEntry** outEntries) {
     if (options == NULL || dataWin == NULL || outEntries == NULL) return false;
     *outEntries = NULL;
@@ -132,7 +152,12 @@ bool audioBuildStreamBank(PreprocessRunConfig* options, DataWin* dataWin, SbkEnt
         }
 
         uint32_t codec = CINNAMON_STREAMED_BANK_FLAG_DSP_ADPCM;
-        if (size >= 4u && memcmp(payload, "OggS", 4u) == 0) {
+        bool isOgg = size >= 4u && memcmp(payload, "OggS", 4u) == 0;
+        if (isOgg && options->musicAdpcm && externalPath != NULL) {
+            free(payload);
+            payload = NULL;
+            ok = encodeOggFileToDsp(options, externalPath, &payload, &size, &info);
+        } else if (isOgg && !options->musicAdpcm) {
             codec = CINNAMON_STREAMED_BANK_FLAG_OGG_VORBIS;
             if (externalPath != NULL) {
                 uint8_t* record = makeExternalPathRecord(options, sound, externalPath, &size);

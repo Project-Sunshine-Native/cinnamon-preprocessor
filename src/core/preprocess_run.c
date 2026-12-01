@@ -57,6 +57,11 @@ static bool runSingle(
     if (ok) ok = texConvert(options, dataWin);
     progressPhase(PREPROCESS_PHASE_AUDIO);
     if (ok) ok = audioConvert(options, dataWin);
+    if (ok && options->musicAdpcm) ok = copyExternalOggFiles(options);
+    for (size_t i = 0u; i < options->encodedOggSourceCount; ++i) free(options->encodedOggSources[i]);
+    free(options->encodedOggSources);
+    options->encodedOggSources = NULL;
+    options->encodedOggSourceCount = 0u;
 
     progressPhase(PREPROCESS_PHASE_FREE_DATA);
     DataWin_free(dataWin);

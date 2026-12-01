@@ -17,8 +17,12 @@ void printUsage(const char* argv0) {
         "power-of-two dimensions)\n"
         "           [--texture-format etc1|etc1a4|rgba4444|l4|la4] (3DS)\n"
         "           [--texture-format ci4|ci8|cmpr|rgb5a3] (Wii)\n"
+        "           [--texture-format-list <file>] (lines of \"<sprite or background name> <format>\"; "
+        "those assets use that format instead of --texture-format)\n"
         "           [--dump-page-previews]\n"
         "           [--chapter <number>]\n"
+        "           [--music-adpcm] (encode Ogg music into streamed.bin as DSP-ADPCM; "
+        "no .ogg files are copied for it)\n"
         "\n"
         "Input is required. Output defaults to ./output; use -o or --output to change it.\n",
         argv0 != NULL ? argv0 : "cinnamon-preprocessor");
@@ -75,6 +79,12 @@ static bool handleHelp(CliParseContext* ctx, const char* value) {
 static bool handleKeepPng(CliParseContext* ctx, const char* value) {
     (void) value;
     ctx->options->keepPng = true;
+    return true;
+}
+
+static bool handleMusicAdpcm(CliParseContext* ctx, const char* value) {
+    (void) value;
+    ctx->options->musicAdpcm = true;
     return true;
 }
 
@@ -137,10 +147,15 @@ static bool handleTextureFormat(CliParseContext* ctx, const char* value) {
     return true;
 }
 
+static bool handleTextureFormatList(CliParseContext* ctx, const char* value) {
+    return pathCopy(ctx->options->textureFormatListPath, sizeof(ctx->options->textureFormatListPath), value);
+}
+
 static const CliOption CLI_OPTIONS[] = {
     {"-h", false, false, handleHelp},
     {"--help", false, false, handleHelp},
     {"--keep-png", false, false, handleKeepPng},
+    {"--music-adpcm", false, false, handleMusicAdpcm},
     {"-o", true, false, handleOutput},
     {"--output", true, true, handleOutput},
     {"--debug-output", true, true, handleDebugOutput},
@@ -151,6 +166,7 @@ static const CliOption CLI_OPTIONS[] = {
     {"--chapter", true, false, handleChapter},
     {"--atlas-page-mode", true, true, handleAtlasPageMode},
     {"--texture-format", true, true, handleTextureFormat},
+    {"--texture-format-list", true, true, handleTextureFormatList},
 };
 
 static const CliOption* findCliOption(const char* argument, const char** inlineValue) {

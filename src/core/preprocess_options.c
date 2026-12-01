@@ -19,4 +19,5 @@ void resolveOptions(const PreprocessUserOptions* user, PreprocessRunConfig* out)
     out->atlasPageMode = user->atlasPageMode;
     out->textureFormat = user->textureFormat;
     out->existingAudioAction = user->existingAudioAction;
+    out->musicAdpcm = user->musicAdpcm;
 }

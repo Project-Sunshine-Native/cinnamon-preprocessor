@@ -24,6 +24,8 @@ typedef struct {
     int32_t* tpagToSpriteIndex;
     uint8_t* tpagBindingRows;
     uint32_t tpagBindingCount;
+    // TPAG format from --texture-format-list, -1 where the run's textureFormat applies
+    int16_t* tpagFormatOverride;
 } TextureConversionContext;
 
 bool texConvert(const PreprocessRunConfig* options, DataWin* dataWin) {
@@ -48,8 +50,64 @@ static void destroyTextureContext(TextureConversionContext* ctx) {
     free(ctx->backgroundTPAGs);
     freeTpagNames(ctx->tpagDebugNames, ctx->dataWin->tpag.count);
     free(ctx->tpagToSpriteIndex);
+    free(ctx->tpagFormatOverride);
     arrfree(ctx->packedTileEntries);
     atlasFreePages(ctx->atlas.packedPages, ctx->atlas.packedPageCount);
+}
+
+static void overrideTpagFormat(TextureConversionContext* ctx, int32_t tpagIndex, CinnamonTextureFormat format, uint32_t* count) {
+    if (tpagIndex < 0 || (uint32_t) tpagIndex >= ctx->dataWin->tpag.count) return;
+    ctx->tpagFormatOverride[tpagIndex] = (int16_t) format;
+    (*count)++;
+}
+
+// reads --texture-format-list: one "<sprite or background name> <format>" per line
+static bool loadTextureFormatList(TextureConversionContext* ctx) {
+    const char* path = ctx->options->user.textureFormatListPath;
+    if (path[0] == '\0') return true;
+    FILE* file = fopen(path, "rb");
+    if (file == NULL) {
+        fprintf(stderr, "Failed to open texture format list %s\n", path);
+        return false;
+    }
+    ctx->tpagFormatOverride = safeMalloc((ctx->dataWin->tpag.count > 0 ? ctx->dataWin->tpag.count : 1u) * sizeof(int16_t));
+    preprocessRepeat(ctx->dataWin->tpag.count, i) ctx->tpagFormatOverride[i] = -1;
+    char line[512];
+    uint32_t lineNumber = 0u, assets = 0u, items = 0u;
+    bool ok = true;
+    while (fgets(line, sizeof(line), file) != NULL) {
+        lineNumber++;
+        char* hash = strchr(line, '#');
+        if (hash != NULL) *hash = '\0';
+        char name[256], label[64];
+        int fields = sscanf(line, "%255s %63s", name, label);
+        if (fields <= 0) continue;
+        CinnamonTextureFormat format;
+        if (fields != 2 || !texParseFormat(label, &format) || !targetAllowsFormat(ctx->options->user.target, format)) {
+            fprintf(stderr, "%s:%u: expected \"<asset name> <format>\" with a format the %s target supports\n", path, lineNumber,
+                targetName(ctx->options->user.target));
+            ok = false;
+            continue;
+        }
+        bool found = false;
+        preprocessRepeat(ctx->dataWin->sprt.count, i) {
+            const Sprite* sprite = &ctx->dataWin->sprt.sprites[i];
+            if (sprite->name == NULL || strcmp(sprite->name, name) != 0) continue;
+            found = true;
+            preprocessRepeat(sprite->textureCount, frame) overrideTpagFormat(ctx, sprite->tpagIndices[frame], format, &items);
+        }
+        preprocessRepeat(ctx->dataWin->bgnd.count, i) {
+            const Background* background = &ctx->dataWin->bgnd.backgrounds[i];
+            if (background->name == NULL || strcmp(background->name, name) != 0) continue;
+            found = true;
+            overrideTpagFormat(ctx, background->tpagIndex, format, &items);
+        }
+        if (found) assets++;
+        else fprintf(stderr, "%s:%u: no sprite or background named %s\n", path, lineNumber, name);
+    }
+    fclose(file);
+    fprintf(stderr, "Texture format list %s: %u assets, %u texture items\n", path, assets, items);
+    return ok;
 }
 
 static bool initTextureContext(TextureConversionContext* ctx) {
@@ -70,6 +128,7 @@ static bool initTextureContext(TextureConversionContext* ctx) {
     ctx->backgroundTPAGs = collectBackgroundTpags(ctx->dataWin);
     ctx->tpagDebugNames = collectTpagNames(ctx->dataWin);
     ctx->tpagToSpriteIndex = mapTpagSprites(ctx->dataWin);
+    if (!loadTextureFormatList(ctx)) return false;
     if (!texBuildWorkLists(ctx->dataWin, ctx->usedTPAGs, ctx->tileRequests, ctx->tileRequestCount,
             &ctx->pageItemLists, &ctx->pageTileRequestLists)) {
         return false;
@@ -227,6 +286,9 @@ static bool processTextureItem(
     };
     bool monoSafe = texRectIsMono(&source);
     CinnamonTextureFormat pageFormat = ctx->options->textureFormat;
+    if (!isFont && ctx->tpagFormatOverride != NULL && ctx->tpagFormatOverride[itemIndex] >= 0) {
+        pageFormat = (CinnamonTextureFormat) ctx->tpagFormatOverride[itemIndex];
+    }
     if (isFont && ctx->pipeline->useLa4ForNormalFonts && texTpagIsFont(ctx->dataWin, itemIndex)) {
         pageFormat = CINNAMON_TEXFMT_LA4;
         monoSafe = true;

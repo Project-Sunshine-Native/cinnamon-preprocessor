@@ -364,9 +364,18 @@ typedef struct {
     const char* extension;
     const PreprocessGameProfileConfig* profiles;
     bool skipChapterDirs;
+    char* const* excludePaths;
+    size_t excludeCount;
     uint32_t updated;
     uint32_t skipped;
+    uint32_t excluded;
 } RuntimeFileSync;
+
+static bool runtimeFileExcluded(const RuntimeFileSync* sync, const char* path) {
+    for (size_t i = 0u; i < sync->excludeCount; ++i)
+        if (pathsEqual(sync->excludePaths[i], path)) return true;
+    return false;
+}
 
 static bool syncRuntimeFilesDir(RuntimeFileSync* sync, const char* relativeDir);
 
@@ -381,7 +390,10 @@ static bool syncRuntimeFileEntry(
             ok = syncRuntimeFilesDir(sync, childRel);
         }
     } else if (ok && strEndsWithNoCase(name, sync->extension)) {
-        ok = copyRuntimeFile(srcChild, dstChild, &sync->updated, &sync->skipped);
+        if (runtimeFileExcluded(sync, srcChild))
+            sync->excluded++;
+        else
+            ok = copyRuntimeFile(srcChild, dstChild, &sync->updated, &sync->skipped);
     }
     free(childRel);
     free(srcChild);
@@ -479,7 +491,7 @@ static bool copyRuntimeText(const PreprocessRunConfig* options) {
     return ok;
 }
 
-static bool copyExternalOggFiles(const PreprocessRunConfig* options) {
+bool copyExternalOggFiles(const PreprocessRunConfig* options) {
     if (options == NULL || options->inputPath[0] == '\0' || options->outputDir[0] == '\0')
         return false;
     char* inputDir = pathDupParent(options->inputPath);
@@ -497,6 +509,8 @@ static bool copyExternalOggFiles(const PreprocessRunConfig* options) {
         .extension = ".ogg",
         .profiles = options->gameProfiles,
         .skipChapterDirs = true,
+        .excludePaths = options->encodedOggSources,
+        .excludeCount = options->encodedOggSourceCount,
     };
     bool sameRoot = pathsEqual(inputDir, installRoot);
     bool ok = sameRoot || syncRuntimeFilesDir(&sync, "");
@@ -505,8 +519,9 @@ static bool copyExternalOggFiles(const PreprocessRunConfig* options) {
         sync.dstRoot = options->outputDir;
         ok = syncRuntimeFilesDir(&sync, "");
     }
-    if (ok && (sync.updated > 0u || sync.skipped > 0u)) {
-        fprintf(stderr, "External Ogg files: updated=%u skipped=%u\n", sync.updated, sync.skipped);
+    if (ok && (sync.updated > 0u || sync.skipped > 0u || sync.excluded > 0u)) {
+        fprintf(stderr, "External Ogg files: updated=%u skipped=%u inAudioBanks=%u\n", sync.updated,
+            sync.skipped, sync.excluded);
     }
     free(inputDir);
     free(installRoot);
@@ -584,7 +599,8 @@ bool copyCompanions(const PreprocessRunConfig* options, const PreprocessGameProf
     if (targetInfo(options->user.target)->appRootCompanions) {
         if (!copyWiiCompanions(options, options->outputDir)) return false;
     }
-    if (!copyExternalOggFiles(options)) return false;
+    // with --music-adpcm the copy waits until audio conversion has decided which .ogg files went into streamed.bin
+    if (!options->musicAdpcm && !copyExternalOggFiles(options)) return false;
     if (gameProfile != NULL && gameProfile->companionCopyCount > 0u) {
         char* inputDir = pathDupParent(options->inputPath);
         if (inputDir == NULL) return false;

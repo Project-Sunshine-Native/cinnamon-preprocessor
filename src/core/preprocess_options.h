@@ -41,12 +41,14 @@ typedef struct {
     bool dumpPagePreviews;
     bool helpRequested;
     bool atlasPageModeExplicit;
+    bool musicAdpcm;
     PreprocessPathOrigin outputOrigin;
     CinnamonAudioExistingAction existingAudioAction;
     int32_t chapterOverride;
     CinnamonPreprocessorTarget target;
     CinnamonAtlasPageMode atlasPageMode;
     CinnamonTextureFormat textureFormat;
+    char textureFormatListPath[PREPROCESS_PATH_MAX];
 } PreprocessUserOptions;
 
 struct PreprocessRunConfig {
@@ -60,6 +62,9 @@ struct PreprocessRunConfig {
     CinnamonAtlasPageMode atlasPageMode;
     CinnamonTextureFormat textureFormat;
     CinnamonAudioExistingAction existingAudioAction;
+    bool musicAdpcm;
+    char** encodedOggSources;
+    size_t encodedOggSourceCount;
 };
 
 void initOptions(PreprocessUserOptions* out);
