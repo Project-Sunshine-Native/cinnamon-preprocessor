@@ -133,7 +133,7 @@ if(CINNAMON_PREPROCESSOR_BUILD_CLI OR CINNAMON_PREPROCESSOR_BUILD_WASM)
             "-sSTACK_SIZE=2097152"
             "-sALLOW_MEMORY_GROWTH=1"
             "-sFORCE_FILESYSTEM=1"
-            "-sEXPORTED_FUNCTIONS=['_main','_malloc','_free']"
+            "-sEXPORTED_FUNCTIONS=['_main','_malloc','_free','_cinnamonEncodeStreamedOgg']"
             "-sEXPORTED_RUNTIME_METHODS=['FS','callMain','ccall','cwrap','HEAPU8','UTF8ToString']"
         )
     endif()

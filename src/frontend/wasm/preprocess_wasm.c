@@ -1,4 +1,5 @@
 #include "preprocess_wasm.h"
+#include "audio/audio_convert.h"
 #include "core/preprocess_context.h"
 
 #include <stdio.h>
@@ -107,4 +108,7 @@ void initWasmProgress(void) {
         .game = onGame,
     };
     progressSetCallbacks(&callbacks);
+}
+EMSCRIPTEN_KEEPALIVE int cinnamonEncodeStreamedOgg(const char* inputPath, const char* outputPath) {
+    return audioEncodeStreamedOgg(inputPath, outputPath);
 }

@@ -85,14 +85,54 @@ static uint8_t* makeExternalPathRecord(const PreprocessRunConfig* options, const
     return record;
 }
 
+static bool isStreamedOgg(const uint8_t* payload, uint32_t size, WavPcm16* info) {
+    return audioProbe(payload, size, info) &&
+        (uint64_t) info->sampleCount >
+            (uint64_t) info->sampleRate * CINNAMON_SOUND_BANK_MAX_PACKED_SECONDS &&
+        size >= 4u && memcmp(payload, "OggS", 4u) == 0;
+}
+
+int audioEncodeStreamedOgg(const char* inputPath, const char* outputPath) {
+    uint32_t size = 0u;
+    uint8_t* payload = inputPath != NULL ? fsReadFile(inputPath, &size) : NULL;
+    if (payload == NULL) return -1;
+    WavPcm16 info = {0};
+    bool streamed = isStreamedOgg(payload, size, &info);
+    free(payload);
+    if (!streamed) return 0;
+    return audioWriteDsp(inputPath, outputPath) ? 1 : -1;
+}
+
+// --dsp-cache: the WDSP the web tool's worker pool encoded ahead of time for this source
+static uint8_t* readCachedDsp(const PreprocessRunConfig* options, const char* sourcePath, uint32_t* outSize) {
+    if (!strNotEmpty(options->user.dspCacheDir)) return NULL;
+    char relative[PREPROCESS_PATH_MAX];
+    char cachePath[PREPROCESS_EXTENDED_PATH_MAX];
+    char* sourceRoot = pathDupParent(options->inputPath);
+    bool ok = sourceRoot != NULL && copyRelativePath(sourceRoot, sourcePath, relative, sizeof(relative)) &&
+        strlen(relative) + sizeof(".wdsp") <= sizeof(relative);
+    free(sourceRoot);
+    if (ok) {
+        strcat(relative, ".wdsp");
+        ok = pathJoin(options->user.dspCacheDir, relative, cachePath, sizeof(cachePath));
+    }
+    return ok && fsFileExists(cachePath) ? fsReadFile(cachePath, outSize) : NULL;
+}
+
 // --music-adpcm: streams an external ogg through the vorbis to DSP-ADPCM audio encoder (no whole-track decode in memory) into a temporary WDSP file and returns its bytes with the encoded rate, length and channels for the bank row
 static bool encodeOggFileToDsp(const PreprocessRunConfig* options, const char* sourcePath, uint8_t** outData,
-    uint32_t* outSize, WavPcm16* outInfo) {
-    char tempPath[PREPROCESS_EXTENDED_PATH_MAX];
-    if (!pathJoin(options->outputDir, "audio/streamed_music.wdsp.tmp", tempPath, sizeof(tempPath))) return false;
-    bool ok = audioWriteDsp(sourcePath, tempPath);
-    uint8_t* data = ok ? fsReadFile(tempPath, outSize) : NULL;
-    remove(tempPath);
+    uint32_t* outSize, WavPcm16* outInfo, uint32_t* cacheHits) {
+    uint8_t* data = readCachedDsp(options, sourcePath, outSize);
+    if (data != NULL) {
+        ++*cacheHits;
+    } else {
+        char tempPath[PREPROCESS_EXTENDED_PATH_MAX];
+        if (!pathJoin(options->outputDir, "audio/streamed_music.wdsp.tmp", tempPath, sizeof(tempPath)))
+            return false;
+        bool ok = audioWriteDsp(sourcePath, tempPath);
+        data = ok ? fsReadFile(tempPath, outSize) : NULL;
+        remove(tempPath);
+    }
     if (data == NULL || *outSize < 32u || memcmp(data, "WDSP", 4u) != 0) {
         free(data);
         return false;
@@ -130,6 +170,7 @@ bool audioBuildStreamBank(PreprocessRunConfig* options, DataWin* dataWin, SbkEnt
     bool ok = file != NULL;
     uint32_t cursor = headerSize;
     uint32_t streamedCount = 0u;
+    uint32_t cacheHits = 0u;
     if (ok) ok = fwrite(header, 1, headerSize, file) == headerSize;
 
     for (uint32_t i = 0u; ok && i < count; ++i) {
@@ -156,7 +197,7 @@ bool audioBuildStreamBank(PreprocessRunConfig* options, DataWin* dataWin, SbkEnt
         if (isOgg && options->musicAdpcm && externalPath != NULL) {
             free(payload);
             payload = NULL;
-            ok = encodeOggFileToDsp(options, externalPath, &payload, &size, &info);
+            ok = encodeOggFileToDsp(options, externalPath, &payload, &size, &info, &cacheHits);
         } else if (isOgg && !options->musicAdpcm) {
             codec = CINNAMON_STREAMED_BANK_FLAG_OGG_VORBIS;
             if (externalPath != NULL) {
@@ -222,6 +263,9 @@ bool audioBuildStreamBank(PreprocessRunConfig* options, DataWin* dataWin, SbkEnt
         *outEntries = entries;
         fprintf(stderr, "Streamed audio bank: %u tracks, %u bytes in %s\n", streamedCount, cursor,
             path);
+        if (strNotEmpty(options->user.dspCacheDir))
+            fprintf(stderr, "Streamed audio bank: %u of %u tracks were encoded ahead of time\n",
+                cacheHits, streamedCount);
     }
     audioFreeGroupCache(groupCache);
     free(header);

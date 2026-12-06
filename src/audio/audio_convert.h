@@ -17,6 +17,7 @@ typedef struct {
 } WavPcm16;
 
 bool audioWriteDsp(const char* inputPath, const char* outputPath);
+int audioEncodeStreamedOgg(const char* inputPath, const char* outputPath);
 bool audioWriteDspStream(const char* path, const WavPcm16* wav);
 bool audioLoad(const char* path, WavPcm16* out);
 bool audioDecode(const uint8_t* data, uint32_t dataSize, WavPcm16* out);

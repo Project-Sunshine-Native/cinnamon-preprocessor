@@ -23,6 +23,8 @@ void printUsage(const char* argv0) {
         "           [--chapter <number>]\n"
         "           [--music-adpcm] (encode Ogg music into streamed.bin as DSP-ADPCM; "
         "no .ogg files are copied for it)\n"
+        "           [--dsp-cache <dir>] (with --music-adpcm: use <dir>/<path>.wdsp, encoded "
+        "ahead of time, for the streamed Ogg at <path> under the data file's folder)\n"
         "\n"
         "Input is required. Output defaults to ./output; use -o or --output to change it.\n",
         argv0 != NULL ? argv0 : "cinnamon-preprocessor");
@@ -86,6 +88,11 @@ static bool handleMusicAdpcm(CliParseContext* ctx, const char* value) {
     (void) value;
     ctx->options->musicAdpcm = true;
     return true;
+}
+
+static bool handleDspCache(CliParseContext* ctx, const char* value) {
+    return strNotEmpty(value) &&
+        pathCopy(ctx->options->dspCacheDir, sizeof(ctx->options->dspCacheDir), value);
 }
 
 static bool handleOutput(CliParseContext* ctx, const char* value) {
@@ -156,6 +163,7 @@ static const CliOption CLI_OPTIONS[] = {
     {"--help", false, false, handleHelp},
     {"--keep-png", false, false, handleKeepPng},
     {"--music-adpcm", false, false, handleMusicAdpcm},
+    {"--dsp-cache", true, true, handleDspCache},
     {"-o", true, false, handleOutput},
     {"--output", true, true, handleOutput},
     {"--debug-output", true, true, handleDebugOutput},

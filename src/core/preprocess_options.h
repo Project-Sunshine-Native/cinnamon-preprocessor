@@ -49,6 +49,7 @@ typedef struct {
     CinnamonAtlasPageMode atlasPageMode;
     CinnamonTextureFormat textureFormat;
     char textureFormatListPath[PREPROCESS_PATH_MAX];
+    char dspCacheDir[PREPROCESS_PATH_MAX];
 } PreprocessUserOptions;
 
 struct PreprocessRunConfig {
